@@ -24,11 +24,11 @@ import { apiFetch, OWNERSHIP_LABELS, type CountsResponse, type NotificationItem,
 // 「更多」下拉選單的四項直接攤在頂部分頁,拿掉下拉選單。
 // 2026-09-28:拿掉「快速上傳」按鈕(唯一入口是 NAS 的 Bookkeeper_Scanner,見
 // CODE_TASK_local-originals-nas-path_20260927_V1.01.md),新增「定期帳單」月份檢核分頁。
+// 2026-12-04:拿掉「設備保固」分頁(/warranty 轉址到 /documents;品項保固迄日欄位與搜尋保留)。
 const TABS: { href: string; label: string; en: string; countKey?: "process"; alsoActive?: string[] }[] = [
   { href: "/documents", label: "總覽", en: "OVERVIEW", alsoActive: ["/dashboard"] },
   { href: "/inbox", label: "處理中心", en: "PROCESS", countKey: "process" },
   { href: "/browse", label: "依標題瀏覽", en: "BROWSE" },
-  { href: "/warranty", label: "設備保固", en: "WARRANTY" },
   { href: "/recurring", label: "定期繳費", en: "RECURRING" },
   // 2026-11-28(SPEC_cards-page_20261128.md):「對帳」改成「信用卡」;/reconciliation 頁面保留但不在導覽列。
   { href: "/cards", label: "信用卡", en: "CARDS", alsoActive: ["/reconciliation"] },

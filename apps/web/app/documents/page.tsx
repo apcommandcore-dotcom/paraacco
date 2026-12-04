@@ -1479,26 +1479,9 @@ function AssetsView({ selectedId }: { selectedId: string | null }) {
                   <td className="w-1/3 py-1.5 pr-3 text-xs text-muted-foreground">保固狀態</td>
                   <td className="py-1.5">
                     {detail.warranty ? (
-                      <div className="flex items-center gap-2">
-                        <Badge variant={warrantyStatusVariant(detail.warranty.status)}>{WARRANTY_STATUS_LABELS[detail.warranty.status]}</Badge>
-                        <button
-                          type="button"
-                          className="text-xs text-primary hover:underline"
-                          onClick={() => router.push(`/warranty?entityId=${detail.asset.id}`)}
-                        >
-                          查看
-                        </button>
-                      </div>
+                      <Badge variant={warrantyStatusVariant(detail.warranty.status)}>{WARRANTY_STATUS_LABELS[detail.warranty.status]}</Badge>
                     ) : (
-                      <button
-                        type="button"
-                        className="text-xs text-primary hover:underline"
-                        onClick={() =>
-                          router.push(`/warranty?newEntityType=asset&newEntityId=${detail.asset.id}&newOwnership=${detail.asset.ownership}`)
-                        }
-                      >
-                        + 新增保固
-                      </button>
+                      "—"
                     )}
                   </td>
                 </tr>

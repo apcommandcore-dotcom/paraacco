@@ -102,7 +102,7 @@ describe("排程通知邏輯", () => {
     expect(rows[0].entityId).toBe("WSU-TEST-000001");
   });
 
-  it("runDailySweep 同時涵蓋收件匣逾期跟保固到期兩種事件", async () => {
+  it("runDailySweep 通知收件匣逾期,保固到期不再通知(2026-12-04 停用)", async () => {
     const db = createDb(env.DB);
     const now = new Date("2026-09-10T00:00:00Z");
     await db.insert(documents).values([{ id: "DOC-TEST-000030", ownership: "corp", source: "api_import", status: "queued", createdAt: "2026-09-01T00:00:00Z" }]);
@@ -110,7 +110,7 @@ describe("排程通知邏輯", () => {
 
     await runDailySweep(db, now);
     const rows = await db.select().from(notifications);
-    expect(rows.map((r) => r.type).sort()).toEqual(["inbox_stale", "warranty_due"]);
+    expect(rows.map((r) => r.type).sort()).toEqual(["inbox_stale"]);
   });
 
   it("createNotification 的 dedupe 只看 (type, entityType, entityId) 三元組,不同 type 不會互相擋", async () => {

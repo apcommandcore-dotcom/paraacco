@@ -4,11 +4,12 @@
 // 的 KPI 卡片 + 多個 widget,跟 /documents 清單內容重疊。合併後「總覽」= 這一排精簡 KPI +
 // 下方文件清單(documents/page.tsx),/dashboard 改成轉址到 /documents。
 // 本月金額依「發票/帳單日期」(invoiceDate,沒有才用 docDate)算,不是匯入日期。
+// 2026-12-04:拿掉「即將到期/逾期」KPI 卡與它專用的 /api/warranty 抓取(只算保固;Theo 不需要提醒)。
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useScope } from "@/components/scope-context";
-import { apiFetch, type DocumentRow, type WarrantyItem } from "@/lib/api";
+import { apiFetch, type DocumentRow } from "@/lib/api";
 import { formatCents } from "@/lib/format";
 
 function thisMonthPrefix(): string {
@@ -19,18 +20,13 @@ function thisMonthPrefix(): string {
 export function OverviewKpis() {
   const { scope } = useScope();
   const [docs, setDocs] = useState<DocumentRow[] | null>(null);
-  const [bills, setBills] = useState<WarrantyItem[] | null>(null);
 
   useEffect(() => {
     const q = scope ? `?ownership=${scope}` : "";
     setDocs(null);
-    setBills(null);
     apiFetch<{ documents: DocumentRow[] }>(`/api/documents${q}`)
       .then((d) => setDocs(d.documents))
       .catch(() => setDocs([]));
-    apiFetch<{ items: WarrantyItem[] }>(`/api/warranty${q}`)
-      .then((d) => setBills(d.items))
-      .catch(() => setBills([]));
   }, [scope]);
 
   const month = thisMonthPrefix();
@@ -39,7 +35,6 @@ export function OverviewKpis() {
   const monthCents = docs
     ?.filter((d) => (d.invoiceDate ?? d.docDate ?? "").startsWith(month) && d.amountCents != null && d.status !== "dup")
     .reduce((s, d) => s + (d.amountCents ?? 0), 0);
-  const dueBills = bills?.filter((b) => b.status !== "active").length;
 
   const items: { label: string; value: string | undefined; hint: string; href: string; alert?: boolean }[] = [
     { label: "待覆核", value: pending?.toString(), hint: "份,點擊前往覆核", href: "/review", alert: !!pending },
@@ -50,7 +45,6 @@ export function OverviewKpis() {
       hint: "依發票/帳單日期,點擊看月報表",
       href: `/reports?month=${month}`,
     },
-    { label: "即將到期/逾期", value: dueBills?.toString(), hint: "筆保固、訂閱、定期繳費", href: "/warranty", alert: !!dueBills },
   ];
 
   return (

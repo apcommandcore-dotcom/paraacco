@@ -8,7 +8,7 @@
 //     的邏輯,週五提醒還來得及在週一前處理完。
 //   - 總覆核提醒:每月 1 號 09:00 Taipei = 01:00 UTC,內容是「上個月」的總結(月初才有完整
 //     的上月資料可以算,不用處理「月底最後一天」在 cron 標準語法裡不好表示的問題)。
-//   - 收件匣逾期 / 保固到期兩個事件觸發通知本質上是「時間條件」不是「單一離散事件」,沒辦法
+//   - 收件匣逾期(以及定期繳費的各種到期狀態)這類通知本質上是「時間條件」不是「單一離散事件」,沒辦法
 //     掛在某個 API 呼叫點上觸發,所以也用排程掃描,選在每天 00:00 UTC(08:00 Taipei)跑一次。
 //   - 對帳單勾稽重新比對(2026-09-13 財務文件自動分類新增)併在同一個每日排程——candidate
 //     purchases 可能是明細列落地之後才建立/編輯的,需要定期重跑才有機會從 suggested/
@@ -95,6 +95,7 @@ export async function runStaleInboxSweep(db: Db, now: Date = new Date()): Promis
   }
 }
 
+/** 2026-12-04 停用,不在排程中(Theo:不需要保固到期提醒)。函式與測試保留,要恢復時加回 runDailySweep。 */
 export async function runWarrantyDueSweep(db: Db, now: Date = new Date()): Promise<void> {
   const rows = await db.select().from(warrantySubscriptions);
   for (const row of rows) {
@@ -161,14 +162,13 @@ export async function runRecurringPeriodSweep(db: Db, now: Date = new Date()): P
   }
 }
 
-/** 每天一次的掃描(收件匣逾期 + 保固到期 + 對帳單重新勾稽),見檔頭說明為什麼前兩者是排程
- * 掃描不是事件觸發。重新勾稽併在同一個每日排程裡,不另外開一條 cron——candidate purchases
- * 可能是明細列落地之後才建立/編輯的,需要定期重跑,跟收件匣/保固到期一樣是「時間條件」
+/** 每天一次的掃描(收件匣逾期 + 定期繳費 + 對帳單重新勾稽 + 供應商回補),見檔頭說明為什麼是排程
+ * 掃描不是事件觸發。保固到期提醒 2026-12-04 停用。重新勾稽併在同一個每日排程裡,不另外開一條 cron——candidate purchases
+ * 可能是明細列落地之後才建立/編輯的,需要定期重跑,跟收件匣逾期一樣是「時間條件」
  * 而非單一離散事件,共用同一個排程時機沒有語意上的問題(見
  * apps/api/src/reconciliation.ts)。 */
 export async function runDailySweep(db: Db, now: Date = new Date()): Promise<void> {
   await runStaleInboxSweep(db, now);
-  await runWarrantyDueSweep(db, now);
   await runRecurringPeriodSweep(db, now);
   await reconcilePendingStatementLines(db);
   // 2026-09-29 R-V4(CODE_TASK_vendor-name-from-taxid_20260929.md):供應商建檔後補對應的保險——
