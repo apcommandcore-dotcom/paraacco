@@ -10,6 +10,8 @@ import { usePathname } from "next/navigation";
 const ADMIN_TABS = [
   { href: "/admin/members", label: "公司與成員" },
   { href: "/admin/vendors", label: "供應商與分類" },
+  // 2026-12-08:處理中心併入總覽,「待建檔供應商」搬來這裡(原 /inbox?tab=vendors)。
+  { href: "/admin/pending-vendors", label: "待建檔供應商" },
   { href: "/admin/item-categories", label: "品項類別" },
   { href: "/admin/rules", label: "自動化規則" },
   { href: "/admin/transfers", label: "歸屬移轉與稽核" },

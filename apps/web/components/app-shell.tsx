@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Bell, ChevronDown, FileBarChart, LogOut, Menu, Search, X } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useScope } from "@/components/scope-context";
-import { apiFetch, OWNERSHIP_LABELS, type CountsResponse, type NotificationItem, type OwnershipScope } from "@/lib/api";
+import { apiFetch, OWNERSHIP_LABELS, type NotificationItem, type OwnershipScope } from "@/lib/api";
 
 // 2026-09-18 從左側側邊欄改成頂部橫向 3 分頁導覽,比照 Theo 提供的
 // 「paraacco copy-對齊後台copy.dc.html」design 檔案(總覽/清單/處理中心)。這是 Theo 明確
@@ -25,9 +25,10 @@ import { apiFetch, OWNERSHIP_LABELS, type CountsResponse, type NotificationItem,
 // 2026-09-28:拿掉「快速上傳」按鈕(唯一入口是 NAS 的 Bookkeeper_Scanner,見
 // CODE_TASK_local-originals-nas-path_20260927_V1.01.md),新增「定期帳單」月份檢核分頁。
 // 2026-12-04:拿掉「設備保固」分頁(/warranty 轉址到 /documents;品項保固迄日欄位與搜尋保留)。
-const TABS: { href: string; label: string; en: string; countKey?: "process"; alsoActive?: string[] }[] = [
-  { href: "/documents", label: "總覽", en: "OVERVIEW", alsoActive: ["/dashboard"] },
-  { href: "/inbox", label: "處理中心", en: "PROCESS", countKey: "process" },
+// 2026-12-08(CODE_TASK_web-slim-round2_20261208.md B4):拿掉「處理中心」分頁與它的數量徽章(processCount、
+// /api/counts 抓取)——處理數字併進總覽 KPI;/inbox 由 next.config.ts 轉址到 /documents。
+const TABS: { href: string; label: string; en: string; alsoActive?: string[] }[] = [
+  { href: "/documents", label: "總覽", en: "OVERVIEW" },
   { href: "/browse", label: "依標題瀏覽", en: "BROWSE" },
   { href: "/recurring", label: "定期繳費", en: "RECURRING" },
   // 2026-11-28(SPEC_cards-page_20261128.md):「對帳」改成「信用卡」;/reconciliation 頁面保留但不在導覽列。
@@ -47,29 +48,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [counts, setCounts] = useState<CountsResponse | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    apiFetch<CountsResponse>("/api/counts")
-      .then((data) => {
-        if (!cancelled) setCounts(data);
-      })
-      .catch(() => {
-        // 分頁數量徽章抓不到就不顯示,不影響導覽本身能不能用。
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   function onSearch(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const q = new FormData(e.currentTarget).get("q");
     if (typeof q === "string" && q.trim()) router.push(`/search?q=${encodeURIComponent(q.trim())}`);
   }
-
-  const processCount = counts ? counts.inbox + counts.pendingReview : undefined;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background text-[14px] leading-relaxed print:block print:h-auto print:overflow-visible print:bg-white">
@@ -85,7 +69,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <nav className="hidden flex-none items-center gap-1 md:flex">
           {TABS.map((tab) => {
             const active = [tab.href, ...(tab.alsoActive ?? [])].some((h) => pathname === h || pathname.startsWith(`${h}/`));
-            const count = tab.countKey === "process" ? processCount : undefined;
             return (
               <Link
                 key={tab.href}
@@ -97,15 +80,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }`}
               >
                 {tab.label}
-                {!!count && (
-                  <span
-                    className={`min-w-[18px] rounded-none px-1 text-center font-mono text-[10px] font-semibold ${
-                      active ? "bg-on-brand text-brand" : "bg-destructive text-white"
-                    }`}
-                  >
-                    {count}
-                  </span>
-                )}
               </Link>
             );
           })}
@@ -152,7 +126,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
           <nav className="flex-1 overflow-y-auto py-1.5">
-            <MobileNavGroup items={TABS} pathname={pathname} onNavigate={() => setMobileNavOpen(false)} counts={{ process: processCount }} />
+            <MobileNavGroup items={TABS} pathname={pathname} onNavigate={() => setMobileNavOpen(false)} />
             <div className="mt-3 border-t border-line px-4 pb-2 pt-3.5 font-mono text-[10px] tracking-[0.12em] text-foreground-3">
               更多 MORE
             </div>
@@ -176,18 +150,15 @@ function MobileNavGroup({
   items,
   pathname,
   onNavigate,
-  counts,
 }: {
   items: { href: string; label: string; en: string }[];
   pathname: string;
   onNavigate: () => void;
-  counts?: Record<string, number | undefined>;
 }) {
   return (
     <div>
       {items.map((item) => {
         const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-        const count = counts?.[item.href.replace("/", "")] ?? (item.href === "/inbox" ? counts?.process : undefined);
         return (
           <Link
             key={item.href}
@@ -204,15 +175,6 @@ function MobileNavGroup({
                 {item.en}
               </span>
             </span>
-            {!!count && (
-              <span
-                className={`min-w-[20px] rounded-none px-1.5 py-0.5 text-center font-mono text-[10.5px] font-semibold ${
-                  active ? "bg-on-brand text-brand" : "bg-destructive text-white"
-                }`}
-              >
-                {count}
-              </span>
-            )}
           </Link>
         );
       })}

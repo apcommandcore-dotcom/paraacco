@@ -29,8 +29,8 @@ type Whoami = { email: string | null; name: string | null };
 
 // 登入後的導覽入口(2026-09-06 補上,見 CODE_TASK 首頁導覽任務)——跟 AppShell 頂部導覽列
 // 用同一份清單,避免兩邊之後改一邊漏改一邊。
+// 2026-12-08:拿掉「收件匣」(/inbox 已併入總覽並轉址)。
 const NAV_LINKS = [
-  { href: "/inbox", label: "收件匣" },
   { href: "/review", label: "待覆核" },
   { href: "/documents", label: "總覽" },
   { href: "/reports", label: "月報表" },
