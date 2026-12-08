@@ -13,6 +13,13 @@
 //   - 對帳單勾稽重新比對(2026-09-13 財務文件自動分類新增)併在同一個每日排程——candidate
 //     purchases 可能是明細列落地之後才建立/編輯的,需要定期重跑才有機會從 suggested/
 //     unmatched 變成 matched,見 reconciliation.ts。
+//
+// 2026-12-08 通知精簡(CODE_TASK_slim-round3-combined_20261208.md C2,Theo:通知只留需要動作的):
+//   排程不再產生 weekly_review、monthly_review、inbox_stale、warranty_due(含定期繳費借用
+//   warranty_due 的逾期/帳單未到/缺證明/待覆核掛期)四種通知。函式保留(測試仍直接呼叫),
+//   排程只跑非通知的工作:定期繳費補期次、對帳單重新勾稽、供應商回補。
+//   週五(0 1 * * 5)與每月 1 號(0 1 1 * *)兩條 cron 只為通知存在,現在觸發後什麼都不做;
+//   wrangler.toml 未刪(刪 cron 需 Theo 確認)。
 
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import { computeWarrantyStatus, daysUntilEndOfWeek, isStatementSeries, NOTIFY_DISPLAY_STATUSES, PERIOD_DISPLAY_LABELS, periodDisplayStatus, type PeriodStatus } from "@paraacco/domain";
@@ -162,14 +169,14 @@ export async function runRecurringPeriodSweep(db: Db, now: Date = new Date()): P
   }
 }
 
-/** 每天一次的掃描(收件匣逾期 + 定期繳費 + 對帳單重新勾稽 + 供應商回補),見檔頭說明為什麼是排程
+/** 每天一次的掃描(定期繳費補期次 + 對帳單重新勾稽 + 供應商回補;收件匣逾期與定期繳費通知 2026-12-08 停產),見檔頭說明為什麼是排程
  * 掃描不是事件觸發。保固到期提醒 2026-12-04 停用。重新勾稽併在同一個每日排程裡,不另外開一條 cron——candidate purchases
  * 可能是明細列落地之後才建立/編輯的,需要定期重跑,跟收件匣逾期一樣是「時間條件」
  * 而非單一離散事件,共用同一個排程時機沒有語意上的問題(見
  * apps/api/src/reconciliation.ts)。 */
 export async function runDailySweep(db: Db, now: Date = new Date()): Promise<void> {
-  await runStaleInboxSweep(db, now);
-  await runRecurringPeriodSweep(db, now);
+  // 2026-12-08:收件匣逾期與定期繳費通知停止產生(見檔頭);定期繳費只保留補期次。
+  await ensurePeriods(db, { onlyIfHasPeriods: true, now });
   await reconcilePendingStatementLines(db);
   // 2026-09-29 R-V4(CODE_TASK_vendor-name-from-taxid_20260929.md):供應商建檔後補對應的保險——
   // POST /api/vendors 當下已經補過,這裡補抓建檔當下失敗、或主檔是從別的管道(migration/SQL)加進來的。
@@ -179,11 +186,8 @@ export async function runDailySweep(db: Db, now: Date = new Date()): Promise<voi
 // Cloudflare Cron Trigger 的 event.cron 字串跟 wrangler.toml 設定的完全一致才能比對,
 // 見 wrangler.toml 的 crons 陣列跟這裡的字串必須手動保持同步。
 export async function handleScheduled(cron: string, db: Db, now: Date = new Date()): Promise<void> {
-  if (cron === "0 1 * * 5") {
-    await runWeeklyReview(db, now);
-  } else if (cron === "0 1 1 * *") {
-    await runMonthlyReview(db, now);
-  } else if (cron === "0 0 * * *") {
+  // 2026-12-08:週五小覆核、每月總覆核提醒不再產生(見檔頭),這兩條 cron 觸發後不做事。
+  if (cron === "0 0 * * *") {
     await runDailySweep(db, now);
   }
 }

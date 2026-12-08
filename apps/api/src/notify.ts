@@ -11,6 +11,8 @@
 import { and, eq } from "drizzle-orm";
 import { notifications, type Db } from "@paraacco/db";
 
+// 2026-12-08 起不再產生:weekly_review、monthly_review、inbox_stale、warranty_due(排程停產,見
+// scheduled.ts 檔頭)。型別保留:notifications 表舊資料還有,且 type 有 CHECK。
 export type NotificationType =
   | "weekly_review"
   | "monthly_review"

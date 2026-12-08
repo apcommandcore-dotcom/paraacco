@@ -102,7 +102,7 @@ describe("排程通知邏輯", () => {
     expect(rows[0].entityId).toBe("WSU-TEST-000001");
   });
 
-  it("runDailySweep 通知收件匣逾期,保固到期不再通知(2026-12-04 停用)", async () => {
+  it("runDailySweep 不再產生任何通知(收件匣逾期 2026-12-08、保固到期 2026-12-04 停產)", async () => {
     const db = createDb(env.DB);
     const now = new Date("2026-09-10T00:00:00Z");
     await db.insert(documents).values([{ id: "DOC-TEST-000030", ownership: "corp", source: "api_import", status: "queued", createdAt: "2026-09-01T00:00:00Z" }]);
@@ -110,7 +110,7 @@ describe("排程通知邏輯", () => {
 
     await runDailySweep(db, now);
     const rows = await db.select().from(notifications);
-    expect(rows.map((r) => r.type).sort()).toEqual(["inbox_stale"]);
+    expect(rows).toHaveLength(0);
   });
 
   it("createNotification 的 dedupe 只看 (type, entityType, entityId) 三元組,不同 type 不會互相擋", async () => {
@@ -132,10 +132,12 @@ describe("排程通知邏輯", () => {
     expect(rows).toHaveLength(0);
   });
 
-  it("handleScheduled:週五的 cron 字串會觸發 runWeeklyReview", async () => {
+  it("handleScheduled:週五/每月 1 號的 cron 不再產生通知(2026-12-08 停產)", async () => {
     const db = createDb(env.DB);
+    await db.insert(documents).values([{ id: "DOC-TEST-000040", ownership: "corp", source: "api_import", status: "review", createdAt: "2026-08-01T00:00:00Z" }]);
     await handleScheduled("0 1 * * 5", db, new Date("2026-09-10T02:00:00Z"));
-    const rows = await db.select().from(notifications).where(eq(notifications.type, "weekly_review"));
-    expect(rows).toHaveLength(1);
+    await handleScheduled("0 1 1 * *", db, new Date("2026-09-01T01:00:00Z"));
+    const rows = await db.select().from(notifications);
+    expect(rows).toHaveLength(0);
   });
 });
