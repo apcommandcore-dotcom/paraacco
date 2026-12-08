@@ -7,6 +7,7 @@
 //   - 停用代替刪除;只有完全沒連資料的卡能真刪(API 擋)。銀行帳戶對帳單不追蹤:卡片設定裡「這是銀行帳戶」= 隱藏。
 // paraacco 只記支出:帳單金額不算支出、不進月報表;分期只看現金流(支出在發票月份已計入)。
 // ?card=RCS-010 直接開某張卡;?newInstallment=DOC-… 從文件抽屜「設為分期」過來,帶入商家與金額。
+// 2026-12-08:點月份格開的面板裡,每份帳單文件旁加「逐筆勾稽 →」連到 /reconciliation?doc=&card=&month=。
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -404,7 +405,7 @@ function CardTab({
             </button>
           ))}
         </div>
-        <p className="mt-1.5 text-[11px] text-foreground-3">點格子可記應繳金額、繳款截止,或標成已繳。帳單文件掛上後會自動顯示「已到」。</p>
+        <p className="mt-1.5 text-[11px] text-foreground-3">點格子可記應繳金額、繳款截止,或標成已繳;「已到」的月份點開可進逐筆勾稽。帳單文件掛上後會自動顯示「已到」。</p>
       </section>
 
       <PlanTable title="這張卡的分期" plans={plans} cards={[card]} onEdit={onEditPlan} onNew={card.active ? onNewPlan : undefined} />
@@ -1008,9 +1009,15 @@ function MonthDrawer({ selected, onClose, onSaved }: { selected: { card: CardRow
           {cell.documentIds.length ? (
             <ul className="space-y-1">
               {cell.documentIds.map((d) => (
-                <li key={d}>
+                <li key={d} className="flex items-center gap-3">
                   <Link href={`/documents?id=${d}`} className="font-mono text-primary hover:underline">
                     {d}
+                  </Link>
+                  <Link
+                    href={`/reconciliation?doc=${encodeURIComponent(d)}&card=${encodeURIComponent(card.id)}&month=${cell.month}`}
+                    className="border border-line bg-surface px-2 py-0.5 text-[11px] text-foreground hover:bg-nav-sub"
+                  >
+                    逐筆勾稽 →
                   </Link>
                 </li>
               ))}

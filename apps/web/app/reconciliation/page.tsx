@@ -8,8 +8,12 @@
 // 排程重新比對時算好(見 apps/api/src/reconciliation.ts),這裡只負責顯示 + 讓人工在
 // suggested/unmatched 的列上一鍵確認或修正——呼應架構文件第 6.1 節可點擊原型的互動
 // 說明:「點擊建議按鈕直接確認掉,不需要另外按送出」。
+// 2026-12-08:?doc=<帳單文件 id> 只列那份帳單的明細列(前端依 sourceDocumentId 篩,API 不動),
+//   從信用卡頁「逐筆勾稽」過來會帶 ?card=&month=,頁首顯示卡片與帳單月份並可「← 回信用卡」。
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Check, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +26,7 @@ import {
   type EntityRow,
   type ReconciliationStatus,
   type AdvanceItem,
+  type CardsResponse,
   type StatementLineRow,
 } from "@/lib/api";
 
@@ -41,6 +46,19 @@ const STATUS_TABS: { value: ReconciliationStatus | null; label: string }[] = [
 ];
 
 export default function ReconciliationPage() {
+  return (
+    <Suspense>
+      <ReconciliationRoot />
+    </Suspense>
+  );
+}
+
+function ReconciliationRoot() {
+  const searchParams = useSearchParams();
+  const docId = searchParams.get("doc");
+  const cardId = searchParams.get("card");
+  const billMonth = searchParams.get("month");
+  const [cardName, setCardName] = useState<string | null>(null);
   const [entities, setEntities] = useState<EntityRow[]>([]);
   const [entityId, setEntityId] = useState<string | null>(null);
   const [status, setStatus] = useState<ReconciliationStatus | null>(null);
@@ -53,6 +71,21 @@ export default function ReconciliationPage() {
       .then((d) => setEntities(d.entities))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!cardId) return;
+    apiFetch<CardsResponse>("/api/cards")
+      .then((d) => {
+        const c = d.cards.find((x) => x.id === cardId);
+        if (c) {
+          const bank = c.vendorName ?? c.name;
+          setCardName(c.accountRef ? `${bank} *${c.accountRef}` : bank);
+        }
+      })
+      .catch(() => {});
+  }, [cardId]);
+
+  const shown = lines && docId ? lines.filter((l) => l.sourceDocumentId === docId) : lines;
 
   function load() {
     const params = new URLSearchParams();
@@ -92,6 +125,23 @@ export default function ReconciliationPage() {
         對帳單(信用卡/銀行)明細列 × 憑證/採購案自動比對結果,建議勾稽的列可以一鍵確認,不確定的可以標記未勾稽。
       </p>
 
+      {docId && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 border border-info-line bg-info-bg px-3 py-2 text-xs">
+          <Link href={cardId ? `/cards?card=${encodeURIComponent(cardId)}` : "/cards"} className="text-primary hover:underline">
+            ← 回信用卡
+          </Link>
+          <span className="font-semibold">
+            {cardName ?? "帳單"}
+            {billMonth ? ` · ${billMonth} 帳單` : ""}
+          </span>
+          <span className="font-mono text-foreground-3">{docId}</span>
+          {shown && <span className="text-foreground-2">明細 {shown.length} 筆 · 未勾稽 {shown.filter((l) => l.reconciliationStatus !== "matched").length} 筆</span>}
+          <Link href="/reconciliation" className="ml-auto text-foreground-3 hover:underline">
+            看全部明細
+          </Link>
+        </div>
+      )}
+
       <div className="mb-4 flex flex-wrap items-center gap-4">
         <div className="flex border border-line">
           {STATUS_TABS.map((tab) => (
@@ -125,9 +175,13 @@ export default function ReconciliationPage() {
 
       <Card>
         <CardContent className="p-0">
-          {lines === null && <div className="p-4 text-sm text-muted-foreground">載入中…</div>}
-          {lines?.length === 0 && <div className="p-4 text-sm text-muted-foreground">目前沒有符合條件的對帳明細列。</div>}
-          {lines && lines.length > 0 && (
+          {shown === null && <div className="p-4 text-sm text-muted-foreground">載入中…</div>}
+          {shown?.length === 0 && (
+            <div className="p-4 text-sm text-muted-foreground">
+              {docId ? "這份帳單還沒有落地的明細列(或不符合目前的狀態/主體篩選)。" : "目前沒有符合條件的對帳明細列。"}
+            </div>
+          )}
+          {shown && shown.length > 0 && (
             <Table>
               <TableHeader>
                 <TableRow>
@@ -141,7 +195,7 @@ export default function ReconciliationPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {lines.map((line) => (
+                {shown.map((line) => (
                   <TableRow key={line.id}>
                     <TableCell className="font-mono text-xs">{line.date}</TableCell>
                     <TableCell>{line.description}</TableCell>
