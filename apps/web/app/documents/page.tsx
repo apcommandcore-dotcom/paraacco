@@ -10,6 +10,9 @@
 // 可能之後要用同一套邏輯),只是 DocumentsRoot 不再 render 它們、也拿掉切換用的分段按鈕。
 // 舊的 /purchases、/assets 兩個 redirect 路由(見各自 page.tsx)因此會落到單純的文件列表,
 // 不是專屬畫面,先不特別處理——如果之後要澈底清掉再一併調整那兩個 redirect。
+// 2026-12-08(CODE_TASK_overview-months-inbox-slim_20261208.md):列表區先顯示月份卡片(依 invoiceDate ?? docDate
+// 的 YYYY-MM,無日期另一張卡),點卡片進 ?month=YYYY-MM(或 none)才列那個月的單據;搜尋框有字時改顯示跨月份平面結果;
+// ?missing=fields(處理中心 NO FIELDS)跳過月份卡片,只列跑完但沒抓到供應商與金額的單據。狀態篩選改存在網址 ?status=。
 
 import { Fragment, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -57,6 +60,7 @@ import {
 import { NasLocation } from "@/components/nas-location";
 import { centsToInput, fieldLabel, formatCents } from "@/lib/format";
 import { FieldValue } from "@/components/field-value";
+import { isMissingFields } from "@/lib/doc-filters";
 
 type ViewKind = "document" | "purchase" | "asset";
 
@@ -103,7 +107,7 @@ function DocumentsRoot() {
         <span className="font-mono text-[10px] tracking-[0.16em] text-foreground-3">OVERVIEW</span>
       </div>
       <OverviewKpis />
-      <DocumentsView selectedId={selectedId} initialQuery={searchParams.get("q") ?? ""} initialStatus={searchParams.get("status") ?? ""} />
+      <DocumentsView selectedId={selectedId} initialQuery={searchParams.get("q") ?? ""} />
       <ObjectDrawer purchaseId={objectId} />
     </AppShell>
   );
@@ -186,21 +190,92 @@ const EMPTY_ITEM_FORM = {
   tags: "",
 };
 
+// 2026-12-08:月份歸屬 = 排序用的同一個日期(invoiceDate ?? docDate)取 YYYY-MM;都沒有 = "none"。
+function docMonth(doc: DocumentRow): string {
+  const d = doc.invoiceDate ?? doc.docDate;
+  return d && /^\d{4}-\d{2}/.test(d) ? d.slice(0, 7) : "none";
+}
+
+function monthLabel(key: string): string {
+  if (key === "none") return "無日期";
+  return `${key.slice(0, 4)} 年 ${Number(key.slice(5, 7))} 月`;
+}
+
+type MonthSummary = { key: string; count: number; cents: number; noAmount: number; foreign: number; review: number };
+
+function summarizeMonths(docs: DocumentRow[]): MonthSummary[] {
+  const map = new Map<string, MonthSummary>();
+  for (const d of docs) {
+    const key = docMonth(d);
+    const m = map.get(key) ?? { key, count: 0, cents: 0, noAmount: 0, foreign: 0, review: 0 };
+    m.count += 1;
+    if (d.amountCents == null) m.noAmount += 1;
+    else if (d.currency && d.currency !== "TWD") m.foreign += 1;
+    else m.cents += d.amountCents;
+    if (d.status === "review") m.review += 1;
+    map.set(key, m);
+  }
+  return [...map.values()].sort((a, b) => {
+    if (a.key === "none") return 1;
+    if (b.key === "none") return -1;
+    return b.key.localeCompare(a.key);
+  });
+}
+
+function MonthCards({ months, onOpen }: { months: MonthSummary[]; onOpen: (key: string) => void }) {
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      {months.map((m) => (
+        <button
+          key={m.key}
+          type="button"
+          onClick={() => onOpen(m.key)}
+          className="border border-line bg-surface px-4 py-3 text-left hover:border-border"
+        >
+          <div className="text-xs text-foreground-3">{monthLabel(m.key)}</div>
+          <div className="mt-1 font-mono text-xl font-bold text-foreground">{formatCents(m.cents, { round: true })}</div>
+          <div className="mt-0.5 text-[11px] text-foreground-3">
+            {m.count} 張
+            {m.noAmount > 0 && ` · ${m.noAmount} 張無金額`}
+            {m.foreign > 0 && ` · ${m.foreign} 張外幣未計`}
+          </div>
+          {m.review > 0 && <div className="mt-1 text-[11px] font-semibold text-warning">待覆核 {m.review} 張</div>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function DocumentsView({
   selectedId,
   initialQuery,
-  initialStatus,
 }: {
   selectedId: string | null;
   initialQuery: string;
-  initialStatus: string;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { scope } = useScope();
   const [documents, setDocuments] = useState<DocumentRow[] | null>(null);
   const [includeRecurring, setIncludeRecurring] = useIncludeRecurring("overview");
   const expand = useExpandState("overview");
-  const [statusFilter, setStatusFilter] = useState<string>(initialStatus);
+  // 2026-12-08:狀態篩選、月份、missing 都放網址,月份切換用 router.push(瀏覽器上一頁可回月份卡片)。
+  const statusFilter = searchParams.get("status") ?? "";
+  const monthParam = searchParams.get("month");
+  const missingFields = searchParams.get("missing") === "fields";
+  const urlWith = useCallback(
+    (patch: Record<string, string | null>) => {
+      const p = new URLSearchParams(searchParams.toString());
+      for (const [k, v] of Object.entries(patch)) {
+        if (v == null || v === "") p.delete(k);
+        else p.set(k, v);
+      }
+      const qs = p.toString();
+      return qs ? `/documents?${qs}` : "/documents";
+    },
+    [searchParams],
+  );
+  const setStatusFilter = (v: string) => router.replace(urlWith({ status: v, view: null, id: null }));
   const [query, setQuery] = useState(initialQuery);
   const [detail, setDetail] = useState<DocumentDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -372,9 +447,23 @@ function DocumentsView({
   // 2026-09-29:物件的附件(出貨單/收據…)收在主文件底下,不自成一列(主文件列顯示附件數、可展開品項)。
   const attachmentCount = new Map<string, number>();
   for (const d of documents ?? []) if (d.purchaseRelation === "supporting" && d.purchaseId) attachmentCount.set(d.purchaseId, (attachmentCount.get(d.purchaseId) ?? 0) + 1);
-  const filtered = (documents ?? [])
+  // 2026-12-08:base = 目前篩選(狀態、包含定期繳費、missing)下的全部主文件;月份卡片從 base 算,張數加總 = base 筆數。
+  const base = (documents ?? [])
     .filter((doc) => doc.purchaseRelation !== "supporting")
-    .filter((doc) => includeRecurring || !doc.recurringSeriesId)
+    // missing=fields 時不套「包含定期繳費」,筆數要跟處理中心 NO FIELDS 一致。
+    .filter((doc) => missingFields || includeRecurring || !doc.recurringSeriesId)
+    .filter((doc) => !missingFields || isMissingFields(doc));
+  const months = summarizeMonths(base);
+  const searching = !!query.trim();
+  // 顯示模式:搜尋或 missing=fields → 跨月份平面表格;有 month → 該月表格;否則月份卡片。
+  const mode: "cards" | "month" | "flat" = searching || missingFields ? "flat" : monthParam ? "month" : "cards";
+  const datedMonths = months.filter((m) => m.key !== "none").map((m) => m.key); // 新到舊
+  const monthIdx = monthParam ? datedMonths.indexOf(monthParam) : -1;
+  const olderMonth = monthIdx >= 0 && monthIdx < datedMonths.length - 1 ? datedMonths[monthIdx + 1] : null;
+  const newerMonth = monthIdx > 0 ? datedMonths[monthIdx - 1] : null;
+  const goMonth = (key: string | null) => router.push(urlWith({ month: key, view: null, id: null }));
+  const filtered = base
+    .filter((doc) => mode !== "month" || docMonth(doc) === monthParam)
     .filter((doc) => {
       if (!query.trim()) return true;
       const q = query.trim().toLowerCase();
@@ -414,11 +503,48 @@ function DocumentsView({
           ))}
         </select>
         <IncludeRecurringToggle value={includeRecurring} onChange={setIncludeRecurring} hiddenCount={hiddenRecurring} />
-        <ExpandAllToggle value={expand.allExpanded} onChange={expand.setAllExpanded} />
+        {mode !== "cards" && <ExpandAllToggle value={expand.allExpanded} onChange={expand.setAllExpanded} />}
       </div>
 
       {error && <div className="mb-4 border border-destructive-line bg-destructive-bg p-3 text-sm text-destructive">{error}</div>}
 
+      {missingFields && (
+        <div className="mb-3 flex flex-wrap items-baseline gap-3 text-sm">
+          <span className="font-semibold">跑完但沒抓到欄位:{base.length} 份</span>
+          <Link href={urlWith({ missing: null, view: null, id: null })} className="text-xs text-foreground-2 hover:underline">
+            清除篩選
+          </Link>
+        </div>
+      )}
+
+      {mode === "month" && monthParam && (
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <button type="button" onClick={() => goMonth(null)} className="text-xs text-foreground-2 hover:text-foreground hover:underline">
+            ← 全部月份
+          </button>
+          <h2 className="m-0 text-base font-semibold">{monthLabel(monthParam)}</h2>
+          {monthParam !== "none" && (
+            <div className="flex items-center gap-1">
+              <Button variant="ghost" size="sm" disabled={!olderMonth} onClick={() => olderMonth && goMonth(olderMonth)}>
+                ‹ 上一個月
+              </Button>
+              <Button variant="ghost" size="sm" disabled={!newerMonth} onClick={() => newerMonth && goMonth(newerMonth)}>
+                下一個月 ›
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {mode === "cards" && (
+        <>
+          {documents === null && <div className="p-4 text-sm text-muted-foreground">載入中…</div>}
+          {documents !== null && months.length === 0 && <div className="p-4 text-sm text-muted-foreground">沒有符合的文件。</div>}
+          {months.length > 0 && <MonthCards months={months} onOpen={(key) => goMonth(key)} />}
+        </>
+      )}
+
+      {mode !== "cards" && (
       <Card>
         <CardContent className="p-0">
           {documents === null && <div className="p-4 text-sm text-muted-foreground">載入中…</div>}
@@ -442,7 +568,7 @@ function DocumentsView({
                   const open = !!doc.purchaseId && expand.isExpanded(doc.purchaseId);
                   return (
                   <Fragment key={doc.id}>
-                  <TableRow className="cursor-pointer" onClick={() => router.push(`/documents?view=document&id=${doc.id}`)}>
+                  <TableRow className="cursor-pointer" onClick={() => router.push(urlWith({ view: "document", id: doc.id }))}>
                     <TableCell className="whitespace-nowrap font-mono text-xs">
                       <span className="mr-1 inline-block align-middle">
                         <ExpandButton expanded={open} onClick={() => doc.purchaseId && expand.toggle(doc.purchaseId)} count={objItems.length} />
@@ -519,8 +645,9 @@ function DocumentsView({
           )}
         </CardContent>
       </Card>
+      )}
 
-      <Drawer open={!!selectedId} onClose={() => router.push("/documents?view=document")} title={detail?.document.id ?? "載入中…"}>
+      <Drawer open={!!selectedId} onClose={() => router.push(urlWith({ view: null, id: null }))} title={detail?.document.id ?? "載入中…"}>
         {detail && (
           <div className="space-y-6 text-sm">
             <DocumentPreview detail={detail} />
